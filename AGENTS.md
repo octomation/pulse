@@ -38,15 +38,6 @@ without root, with the log in `$(brew --prefix)/var/log/pulse.log`.
 Installing the Formula does not start it. Under launchd the service has no
 shell environment, so what it needs comes from `~/.config/pulse/config.toml`.
 
-| Port | Service |
-| --- | --- |
-| 17840 | indexit |
-| 17841 | maintainer |
-| 17842 | pulse |
-
-The port of pulse is recorded here only: the AGENTS.md of the other services
-stay as they are.
-
 ## Issues and the board
 
 The issues are mirrored in `.github/issues/` and laid out on the board in
