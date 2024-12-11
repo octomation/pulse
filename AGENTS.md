@@ -326,10 +326,24 @@ gh api repos/octolab/vanity/commits/pulse--vX.Y.Z -q '.commit.verification.verif
 
 Add a row for "Latest contributions" in the
 [kamilsk/kamilsk](https://github.com/kamilsk/kamilsk) profile README, in the
-checkout `~/Development/public/kamilsk/kamilsk`, stage it with the message
-`chore: add new contribution log entry` and hand over its `git contrib`, as
-octopot/indexit's AGENTS.md shows. Newest first, one row per release day; a
-prerelease gets no row. The reference label is `o` + project initials +
+checkout `~/Development/public/kamilsk/kamilsk`, stage it and hand over its
+`git contrib` with a message that tells the release, as octopot/indexit's
+AGENTS.md shows:
+
+```text
+chore: add pulse vX.Y.Z to contribution log
+
+Announce vX.Y.Z, "Slogan.": what the user gets from the release, in one
+or two sentences of the note's scope, wrapped at 72 columns.
+
+Other changes of the table, if any, such as a row grouped under its date.
+
+Release notes: https://github.com/octomation/pulse/releases/tag/vX.Y.Z
+```
+
+Newest first, one row per release day; a prerelease gets no row. Another
+project released the same day keeps its row under the date's first one, with
+`↳` in place of the date. The reference label is `o` + project initials +
 version digits, `op010` for pulse v0.1.0. Notes is a short phrase, no longer
 than the existing ones, saying what the user gets.
 
