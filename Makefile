@@ -309,15 +309,12 @@ go-install-clean:
 	$(AT) go clean -cache
 .PHONY: go-install-clean
 
-go-dist-check:
-	$(AT) goreleaser --clean --skip=publish --snapshot
-.PHONY: go-dist-check
-
 config-vet:
 	$(AT) cue vet -c .github/settings.cue .github/settings.json
 .PHONY: config-vet
 
-# the tool versions the workflows pin follow tools/go.mod, the Go versions go.mod
+# the tool versions the workflows pin follow tools/go.mod, or each other for a
+# tool that is out of it; the Go versions follow go.mod
 tool-pins-check:
 	$(AT) node .github/scripts/tool-pins-check.mjs
 .PHONY: tool-pins-check
@@ -500,7 +497,7 @@ fast-check: go-check go-deps-check
 fast-check: go-deps-tidy go-generate git-check
 .PHONY: fast-check
 
-full-check: fast-check go-dist-check check
+full-check: fast-check check
 .PHONY: full-check
 
 full-test: go-test go-fuzzing-test go-integration-test go-performance-test
@@ -518,6 +515,8 @@ source-check:
 	$(AT) test -z "$$(gofmt -l $$(git ls-files '*.go' ':!:tools/**'))"
 .PHONY: source-check
 
+# GoReleaser is out of the tools module: this takes goreleaser from PATH, and
+# the workflows install the version cd.yml pins
 release-config-check:
 	$(AT) node .github/scripts/goreleaser-check.mjs
 .PHONY: release-config-check

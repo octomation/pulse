@@ -13,10 +13,22 @@ is proven or moved into an issue; a release adds the checks it leaves open
 The workflows, hooks, release helpers, tools module, Makefile and docs site
 come from those two repositories, adapted to two binaries and no agent skill.
 
-- [ ] **When an advisory gets a fixed version**: `tools` fails on
-  GO-2026-6225 and GO-2026-5932, which have none (`Fixed in: N/A`), so the
-  workflow is red on `main`. Look at its last run before the next release;
-  once one of them names a fixed version, update that module in `tools/`.
+- [ ] **On the first release of goreleaser/fileglob that builds with
+  github.com/gobwas/glob v1**: return `github.com/goreleaser/goreleaser/v2` to
+  the tools module next to golangci-lint and bring the `go-dist-check` target
+  back, also in `full-check`. golangci-lint v2.16.0 requires glob v1.0.0, and
+  fileglob v1.4.1 imports packages that glob v1 no longer has, so the two do
+  not build in one module. Until then goreleaser-action alone builds the
+  release, and its step "Install GoReleaser" in `ci.yml` serves
+  `make release-config-check`. Proven when `make tools` installs goreleaser
+  and `make go-dist-check` passes. GoReleaser brings GO-2026-5932
+  (`golang.org/x/crypto/openpgp`, through ko and cosign) and GO-2026-6225
+  (`github.com/chrismellard/docker-credential-acr-env`) back into
+  `make go-tools-check` unless they have a fix by then.
+- [ ] **Tool pins**: nothing moves the GoReleaser version that `ci.yml`,
+  `cd.yml` and `warmup.caches.yml` pin, v2.18.2: it is out of `tools/go.mod`,
+  so `make update` and Dependabot do not see it. Move the three together by
+  hand; `make tool-pins-check` catches a drift between them.
 - [ ] **On the first Nextra release after 4.6.1** (shuding/nextra#4990): move
   the `nextra-theme-docs` override in `docs/package.json` to zod 4.6.6 or
   later, or drop it, and drop the katex and minimatch overrides its own

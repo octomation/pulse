@@ -115,9 +115,11 @@ On the candidate commit:
 
 ```sh
 make verify
-make go-dist-check
 make release-config-check
 ```
+
+GoReleaser is not in the tools module: `make release-config-check` runs the
+`goreleaser` on `PATH`.
 
 `make release-config-check` accepts exactly the GoReleaser `brews`
 deprecation and nothing else: `brews` ships both binaries as one Formula.
