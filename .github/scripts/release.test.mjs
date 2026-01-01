@@ -58,14 +58,14 @@ test('release notes render site links but preserve code examples', () => fixture
 }))
 
 test('preflight refuses missing App credentials and hands the tap to the token step', () => fixture(({ cwd, run, withEnv }) => {
-  writeFileSync(join(cwd, '.goreleaser.yml'), 'brews:\n  - name: pulse\n    repository:\n      owner: octolab\n      name: homebrew-tap\n      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"\n')
+  writeFileSync(join(cwd, '.goreleaser.yml'), 'brews:\n  - name: pulse\n    repository:\n      owner: octolab\n      name: homebrew-tap\n')
   const output = join(cwd, 'github-output')
   withEnv({ GITHUB_OUTPUT: output })
   const missing = run('preflight')
   assert.equal(missing.status, 1)
   assert.match(missing.stderr, /OCTOLAB_RELEASER_CLIENT_ID is empty/)
   assert.match(missing.stderr, /OCTOLAB_RELEASER_KEY is empty/)
-  assert.match(missing.stderr, /installed on octolab\/homebrew-tap, octolab\/vanity only/)
+  assert.match(missing.stderr, /installed on octolab\/homebrew-tap, octolab\/install, octolab\/vanity only/)
   assert.equal(existsSync(output), false)
   withEnv({ GITHUB_OUTPUT: output, OCTOLAB_RELEASER_CLIENT_ID: 'Iv1.fixture', OCTOLAB_RELEASER_KEY: 'fixture' })
   const ready = run('preflight')
