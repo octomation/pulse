@@ -44,21 +44,10 @@ jobs:
         run: node .github/scripts/release.mjs signature "${GITHUB_REF_NAME}"
       - name: Check release secrets
         if: startsWith(github.ref, 'refs/tags/v')
-        id: preflight
         env:
           OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
           OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
         run: node .github/scripts/release.mjs preflight
-      - name: Mint the tap token
-        if: startsWith(github.ref, 'refs/tags/v')
-        id: tap
-        uses: actions/create-github-app-token@v3.4.0
-        with:
-          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-          owner: ${{ steps.preflight.outputs.tap-owner }}
-          repositories: ${{ steps.preflight.outputs.tap-name }}
-          permission-contents: write
       - name: Set up GitHub Pages
         if: startsWith(github.ref, 'refs/tags/v')
         id: pages
@@ -114,70 +103,38 @@ jobs:
         uses: goreleaser/goreleaser-action@v7.3.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          HOMEBREW_TAP_TOKEN: ${{ steps.tap.outputs.token }}
         with:
           distribution: goreleaser
           version: v2.18.2
           # four cold cross-compiles in parallel are the peak of the run; a warm
           # cache needs a fraction of that — see BUILD_FLAGS
           args: ${{ startsWith(github.ref, 'refs/tags/v') && format('release --clean {0} {1}', env.BUILD_FLAGS, env.RELEASE_NOTES) || format('release --snapshot --clean --skip=publish {0}', env.BUILD_FLAGS) }}
+      # brews.skip_upload leaves the Formula in dist/homebrew; the brew job of
+      # cd.hub.yml publishes it, and a rerun of that job reads it from this run
+      - name: Keep the Formula for the brew job
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew
+          path: dist/homebrew
+          if-no-files-found: error
+          retention-days: 30
 
-  # a job of its own: if publishing fails after the release is out, rerun
-  # only this job; the catalog keeps stable releases only
-  vanity:
-    name: Publishing the module
+  # the showcases of Hugs: cd.hub.yml publishes the release to each of them;
+  # the hubs publish stable tags only, a prerelease keeps no Formula
+  hub:
     needs: [ release ]
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-
-    steps:
-      # without the Releaser credentials (a project generated from a template,
-      # a private repository on the Free plan) warn and end successfully
-      - name: Check the Releaser credentials
-        id: preflight
-        env:
-          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-        run: |
-          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
-            echo 'ready=true' >> "${GITHUB_OUTPUT}"
-          else
-            echo '::warning title=Vanity::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; set them as organization or repository secrets to publish the module to go.octolab.org. Nothing was published.'
-            echo 'ready=false' >> "${GITHUB_OUTPUT}"
-          fi
-      - name: Checkout the repository
-        if: steps.preflight.outputs.ready == 'true'
-        uses: actions/checkout@v7.0.1
-        with: { persist-credentials: false }
-      - name: Set up Go environment
-        if: steps.preflight.outputs.ready == 'true'
-        uses: actions/setup-go@v7.1.0
-        with: { go-version: 1.27.4, cache: false }
-      - name: Mint the catalog token
-        if: steps.preflight.outputs.ready == 'true'
-        id: catalog
-        uses: actions/create-github-app-token@v3.4.0
-        with:
-          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-          owner: octolab
-          repositories: vanity
-          permission-contents: write
-      - name: Publish the module to go.octolab.org
-        if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/vanity-action@v0.1.0
-        with:
-          token: ${{ steps.catalog.outputs.token }}
-          name: pulse
-          packages: all
+    if: ${{ !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/cd.hub.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
 
   notify:
     name: Notifying
-    needs: [ release, vanity ]
+    needs: [ release, hub ]
     runs-on: ubuntu-24.04
-    # success() is false when the vanity job is skipped, on a prerelease or a
+    # success() is false when the hub job is skipped, on a prerelease or a
     # snapshot
     if: ${{ !cancelled() }}
 

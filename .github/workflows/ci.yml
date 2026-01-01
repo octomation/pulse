@@ -5,13 +5,15 @@ on:
     branches: [ main ]
     paths:
       - '.github/workflows/ci.yml'
-      - '.github/workflows/cd.yml'
+      - '.github/workflows/cd*.yml'
       - '.goreleaser.yml'
       - '.github/scripts/**'
       - '.github/hooks/**'
       - '.github/settings.*'
       - '.github/actions/**'
       - '.golangci.yml'
+      - 'README.md'
+      - 'docs/public/**'
       - '**.go'
       - '.env'
       - '!tools/**'
@@ -24,13 +26,15 @@ on:
     branches: [ main ]
     paths:
       - '.github/workflows/ci.yml'
-      - '.github/workflows/cd.yml'
+      - '.github/workflows/cd*.yml'
       - '.goreleaser.yml'
       - '.github/scripts/**'
       - '.github/hooks/**'
       - '.github/settings.*'
       - '.github/actions/**'
       - '.golangci.yml'
+      - 'README.md'
+      - 'docs/public/**'
       - '**.go'
       - '.env'
       - '!tools/**'
@@ -39,9 +43,6 @@ on:
       - 'Makefile'
       - 'Taskfile'
     tags: [ 'v*' ]
-
-  schedule:
-    - cron: 0 7 1 * * # at 07:00 on day-of-month 1, UTC
 
   workflow_dispatch:
     inputs:
@@ -151,10 +152,9 @@ jobs:
 
   notify:
     name: Notifying
-    needs: [ lint, test, vulns ]
+    needs: [ lint, test, vulns, hub-check ]
     runs-on: ubuntu-24.04
-    if: github.event_name != 'pull_request'
-      && (failure() || success())
+    if: github.event_name != 'pull_request' && !cancelled()
 
     steps:
       - name: Checkout the repository
@@ -167,3 +167,50 @@ jobs:
           emoji: ⚙️
           channel: ${{ secrets.SLACK_WEBHOOK }}
           success: ${{ ! contains(needs.*.result, 'failure') }}
+
+  hub-check:
+    name: Hubs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # hub:check begin
+      # hub:check:brew v1
+      - name: Check brew
+        if: ${{ !cancelled() }}
+        uses: octomation/brew-action@02c3a4ad112c73337c400a738c0672d131683615 # v0.5.0
+        with:
+          command: check
+          event-file: ${{ github.event_path }}
+          name: pulse
+      # /hub:check:brew
+      # hub:check:install v1
+      - name: Check install
+        if: ${{ !cancelled() }}
+        uses: octomation/install-action@c1f6e7e84fda32832e4e9ea0ec20ddca15bcd870 # v0.6.0
+        with:
+          command: check
+          event-file: ${{ github.event_path }}
+          version-command: pulse version
+      # /hub:check:install
+      # hub:check:vanity v1
+      # check makes zero network calls: repository metadata comes from
+      # event-file, and without a tag it takes the patch after the latest
+      # local stable tag (or v0.1.0 / vN.0.0)
+      - name: Set up Go for vanity
+        if: ${{ !cancelled() }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Check vanity
+        if: ${{ !cancelled() }}
+        uses: octomation/vanity-action@d4f69ef39b6f3463c762a035594d705ad144cdd1 # v0.5.0
+        with:
+          command: check
+          event-file: ${{ github.event_path }}
+          packages: all
+          # name: ecosystem/tablo # when the repository name is taken or doesn't fit
+      # /hub:check:vanity
+      # hub:check end

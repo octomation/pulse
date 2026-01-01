@@ -18,17 +18,17 @@ archives:
 brews:
   - name: pulse
     ids: [pulse]
-    skip_upload: auto
-    commit_author:
-      use_github_app_token: true
+    # GoReleaser only writes dist/homebrew/Formula/pulse.rb: the brew job
+    # of cd.hub.yml publishes it with octomation/brew-action
+    skip_upload: true
     description: Morning paper of the GitHub trends that shows only what is new
     license: MIT
     directory: Formula
     homepage: https://pulse.octolab.org/
+    # GoReleaser renders no Formula without the repository; nothing is pushed
     repository:
       owner: octolab
       name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     install: |
       bin.install "pulse"
       generate_completions_from_executable(bin/"pulse", "completion")
