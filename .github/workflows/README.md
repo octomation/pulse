@@ -2,9 +2,10 @@
 
 | Workflow | Name | Runs on | Does |
 | --- | --- | --- | --- |
-| [ci](#ci) | Continuous integration | PR and push to main (Go files, the embedded `.env`, release config), `v*` tag, monthly, manual | Lint, tests, vulnerabilities, release config |
-| [cd](#cd) | Continuous delivery | `v*` tag, manual | Check the tag, test, publish the release, the Homebrew Formula and the module to go.octolab.org; a snapshot on manual runs |
-| [docs](#docs) | Documentation delivery | PR and push to main (`docs/`), monthly, manual, reusable | Build the site; deploy it to Pages from main |
+| [ci](#ci) | Continuous integration | PR and push to main (Go files, the embedded `.env`, release config, presentation), `v*` tag, manual | Lint, tests, vulnerabilities, release config, hub checks |
+| [cd](#cd) | Continuous delivery | `v*` tag, manual | Check the tag, test, publish the release, keep the Formula artifact, call `cd.hub.yml`; a snapshot on manual runs |
+| [cd.hub](#cdhub) | Hubs | reusable (`cd.yml`), manual | Link and publish the release to `octolab/homebrew-tap`, `octolab/install`, and `octolab/vanity` |
+| [docs](#docs) | Documentation delivery | PR and push to main (`docs/`), manual, reusable | Build the site; deploy it to Pages from main |
 | [tools](#tools) | Tools validation | PR and push to main (`tools/`), monthly, manual | Install the tools module, check generated code and tool vulnerabilities |
 | [doctor](#doctor) | Repository doctor | daily, manual | Compare the repository with GitHub and explain fixes |
 | [caches](#caches) | Workflow caches cleanup | monthly, manual, reusable | Delete all Actions caches |
@@ -21,10 +22,11 @@ flowchart LR
   dev([developer]) -- PR / push main --> ci & docs & tools
   dev -- "git push --atomic origin main vX.Y.Z" --> hook{{pre-push hook}}
   hook -- tag --> cd & ci
-  cron([schedule]) --> ci & docs & tools & doctor & caches & runs & stale & warmup & pulls
+  cron([schedule]) --> tools & doctor & caches & runs & stale & warmup & pulls
   caches -- completed --> warmup
   dev -- PR closed --> pulls
-  cd --> release[(GitHub release)] & tap[(Homebrew tap)] & modules[(octolab/vanity)]
+  cd --> release[(GitHub release)] & hub[cd.hub.yml]
+  hub --> tap[(Homebrew tap)] & install[(octolab/install)] & modules[(octolab/vanity)]
   docs --> pages[(GitHub Pages)]
 ```
 
@@ -48,8 +50,8 @@ flowchart LR
 
 | Secret | Used by | Purpose |
 | --- | --- | --- |
-| `OCTOLAB_RELEASER_CLIENT_ID` | cd, doctor | Client ID of the GitHub App "OctoLab Releaser" that pushes the Formula to the tap named in `.goreleaser.yml` and the module entry to `octolab/vanity` |
-| `OCTOLAB_RELEASER_KEY` | cd, doctor | Private key of that App |
+| `OCTOLAB_RELEASER_CLIENT_ID` | cd, cd.hub, doctor | Client ID of the GitHub App "OctoLab Releaser" that publishes to `octolab/homebrew-tap`, `octolab/install`, and `octolab/vanity` |
+| `OCTOLAB_RELEASER_KEY` | cd, cd.hub, doctor | Private key of that App |
 | `SLACK_WEBHOOK` | all but doctor and pulls | Notifications, optional |
 
 ### Set up GitHub
@@ -61,8 +63,9 @@ Nothing here is stored in the repository, so a fresh repository or a fork needs 
    declared as `pages.cname` in `.github/settings.json`, with Enforce HTTPS on.
 2. `OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY`: the Client ID and a
    private key of the GitHub App "OctoLab Releaser", owned by `octolab`, with
-   no webhook and Repository permissions → Contents: Read and write, installed
-   on `octolab/homebrew-tap` and `octolab/vanity`. Save both as secrets of the
+   no webhook and Repository permissions → Contents: Read and write and
+   Variables: Read-only, installed on `octolab/homebrew-tap`,
+   `octolab/install`, and `octolab/vanity`. Save both as secrets of the
    `octomation` organization available to this repository. The release itself
    uses the workflow token.
 3. Branch protection of main: require signed commits; `.github/settings.yml`
@@ -86,13 +89,14 @@ flowchart LR
   lint[lint: golangci-lint]
   test[test: vet and format, tidy modules, tests, install check of both binaries]
   vulns[vulns: tool pins, release helpers, settings, goreleaser config, application vulnerabilities, generated code]
-  lint & test & vulns --> notify[notify]
+  hub[hub-check: brew, install, vanity checks]
+  lint & test & vulns & hub --> notify[notify]
 ```
 
 - Runs on PRs and pushes to main that touch Go code (outside `tools/`),
   `go.mod`, `Makefile`, `Taskfile`, the `.env` that the binaries embed, the
   lint or release configuration, the release helpers or hooks, or the
-  workflow itself; on `v*` tags; monthly; manually.
+  workflow itself; on `v*` tags; manually.
 - Every gate of the release runs here first: an untidy `go.mod`, a broken
   `.goreleaser.yml`, a broken release helper or hook, or a vulnerable
   dependency fails on main, not on the tag.
@@ -110,12 +114,12 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  tag([push v* tag]) --> check[check the tag and its note] --> signature[GitHub verifies the tag] --> secrets[check release secrets] --> token[mint the tap token] --> pages[resolve the Pages URL] --> render[render the note]
+  tag([push v* tag]) --> check[check the tag and its note] --> signature[GitHub verifies the tag] --> secrets[check release secrets] --> pages[resolve the Pages URL] --> render[render the note]
   render --> go[set up Go, restore the release build cache, make tools] --> test[release-verify and tests] --> publish[goreleaser release]
   publish --> release[(GitHub release: body and title from the note)]
-  publish --> tap[(Formula in the tap)]
-  publish --> vanity[vanity job: publish the module, stable tags only] --> modules[(octolab/vanity)]
-  vanity --> notify[notify]
+  publish --> artifact[homebrew artifact: dist/homebrew] --> hub[hub job: cd.hub.yml, stable tags only]
+  hub --> tap[(octolab/homebrew-tap)] & install[(octolab/install)] & modules[(octolab/vanity)]
+  hub --> notify[notify]
 ```
 
 - **A release is a curated note plus a tag.** Write `docs/content/changelog/<tag>.md`:
@@ -138,37 +142,36 @@ flowchart TB
   to goreleaser (`release.name_template`).
 - **Policy lives in `.github/settings.json`**, documented by `.github/settings.cue`:
   tag pattern, maintenance branches (e.g. `v5.*` tags on branch `v5`), note path.
-- The release uses the workflow token. The Formula goes to the tap named in
-  `.goreleaser.yml` with a token minted per run by
-  `actions/create-github-app-token` from a GitHub App installed on the tap,
-  with Contents: Read and write; minting it fails if the App cannot write
-  there. goreleaser then omits the committer
-  (`commit_author.use_github_app_token`), so GitHub signs the tap commit as
-  the App; a personal token does not get signed commits, see
-  octopot/indexit#108.
-- One Formula ships both binaries, `pulse` and `pulsectl`, with their shell
-  completions: `brew install --formula octolab/tap/pulse`. GoReleaser
-  generates and publishes it directly through `brews`; no companion package or
-  custom publisher is involved.
+- The release uses the workflow token. GoReleaser generates the Formula with
+  `brews` (`skip_upload: true`) into `dist/homebrew/Formula/pulse.rb`, and the
+  `release` job keeps `dist/homebrew` as the artifact `homebrew` on stable tags.
+  One Formula ships both binaries, `pulse` and `pulsectl`, with their shell
+  completions: `brew install --formula octolab/tap/pulse`.
   GoReleaser deprecates `brews`, so `make release-config-check` and the doctor
   accept exactly that deprecation and fail on any other or on an invalid
   config. Revisit the packaging before upgrading to a version that removes
   `brews`.
 - A tag with a prerelease suffix, such as `v0.3.0-rc1`, is published as a
   prerelease that never becomes *Latest*: with `release.prerelease: auto`
-  GoReleaser marks it so and sends `make_latest: false`. `skip_upload: auto`
-  on `brews` leaves the Formula in the tap as it is, and the `vanity` job
-  skips it, so the catalog keeps stable releases only.
-- **The module goes to go.octolab.org.** For a stable tag, the `vanity` job
-  runs [octomation/vanity-action](https://github.com/octomation/vanity-action),
-  pinned to a release tag: it writes the entry of
-  `go.octolab.org/toolset/pulse` into the `octolab/vanity` catalog, with a
-  commit signed as the App and a tag `pulse--vX.Y.Z`. The catalog token is
-  minted separately, from the same App installed on `octolab/vanity`: the
-  tap token is scoped to the tap.
-  Without the App credentials, the job warns and ends green. The job is
-  separate so that a failed publication can be rerun alone
-  (`gh run rerun <run-id> --failed`) while the release stays as it is.
+  GoReleaser marks it so and sends `make_latest: false`, `cd.yml` keeps no
+  Formula artifact and skips the `hub` job, so the hubs keep stable releases
+  only.
+- **Hub publication runs in [cd.hub.yml](cd.hub.yml).** For a stable tag, the
+  `hub` job calls `cd.hub.yml`, which gathers channel links in `links` and
+  publishes to `octolab/homebrew-tap` (`brew-action`), `octolab/install`
+  (`install-action`), and `octolab/vanity` (`vanity-action`) in separate jobs
+  so any failed hub can be rerun alone (`gh run rerun <run-id> --failed`).
+  Each hub job mints an App token scoped to its target repository without
+  `permission-*` inputs so GitHub signs the commit as the App and grants
+  `Variables: read` for hub admission.
+
+## cd.hub
+
+[cd.hub.yml](cd.hub.yml) links and publishes a stable release to the OctoLab
+hubs (`octolab/homebrew-tap`, `octolab/install`, and `octolab/vanity`). It is
+called by [cd.yml](cd.yml) on stable tags and can also be dispatched by hand
+with a released tag (or empty for the latest stable release) to refresh cards
+without cutting a new release.
 - The binaries are neither signed nor notarized. Homebrew does not quarantine
   what a Formula downloads, so the Formula needs no step to clear it.
 - A manual run on a branch builds a snapshot and publishes nothing; on a tag
@@ -187,8 +190,8 @@ flowchart LR
 ```
 
 - Runs on PRs and pushes to main that touch `docs/`, `.github/settings.json`,
-  `release.mjs`, `Taskfile`, `bin/lib/` or the notify action; monthly;
-  manually; as a reusable workflow.
+  `release.mjs`, `Taskfile`, `bin/lib/` or the notify action; manually; as a
+  reusable workflow.
 - On main, `BASE_PATH` and `SITE_URL` come from the Pages configuration; PR
   previews take them from `.github/settings.json` (`release.mjs site-env`)
   and need no Pages access.
@@ -231,7 +234,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  doctor[compare with GitHub: default branch, workflows, Pages, site smoke test, go.octolab.org imports, secrets, tool pins, goreleaser config] --> preflight[check release secrets] --> token[mint the tap token] & vanity[mint the vanity token]
+  doctor[compare with GitHub: default branch, workflows, Pages, site smoke test, go.octolab.org imports, secrets, tool pins, goreleaser config] --> preflight[check release secrets] --> token[mint the tap token] & install[mint the install token] & vanity[mint the vanity token] --> admission[verify PUB_BREW, PUB_INSTALL, PUB_VANITY admission]
 ```
 
 - Daily and manual: a Pages domain change triggers no workflow, so a site
@@ -243,9 +246,11 @@ flowchart LR
   a fresh runner hits it; `node .github/scripts/release.mjs vanity` checks
   only that.
 - The workflow token cannot list secrets, so they show as `unverified` there;
-  the preflight step checks the ones a release needs, and minting the tap and
-  catalog tokens proves the App is still installed on the tap and on
-  `octolab/vanity` with write access.
+  the preflight step checks the ones a release needs, minting the tap,
+  install, and vanity tokens proves the App is still installed on
+  `octolab/homebrew-tap`, `octolab/install`, and `octolab/vanity`, and the
+  admission step verifies `PUB_BREW`, `PUB_INSTALL`, and `PUB_VANITY` match
+  this repository's ID and current `owner/repo` label.
   Locally, `gh` sees the organization secrets shared with the repository.
 
 ## caches
