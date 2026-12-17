@@ -94,7 +94,7 @@ jobs:
       # the release helpers, the hooks and the GoReleaser config fail here,
       # not on a tag
       - name: Set up Node.js environment
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with: { node-version: 24, package-manager-cache: false }
       - name: Check tool pins
         run: make tool-pins-check
